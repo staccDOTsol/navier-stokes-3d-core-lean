@@ -11,12 +11,16 @@
        dimensionless 2D-vs-3D energy-scaling gap (`2 - d`), and the
        Prodi-Serrin-Ladyzhenskaya (LPS) criticality equation
        `2/q + 3/p = 1` (plus exact verification at all classic endpoints).
-    2. Exact 2D-vs-3D vortex-stretching dichotomy:
-       - `vortex_stretching_2d_zero`: in 2D (`omega = (0,0,w3)`, `d_3 u = 0`),
-         `(omega . grad) u = 0` identically.
-       - `vortex_stretching_3d_positive_witness`: explicit divergence-free 3D
-         velocity gradient (`tr A = 0`) with strictly positive stretching
-         `omega . (A * omega) > 0`.
+    2. Pointwise vortex geometry and the 2D limit:
+       - `vortex_stretching_2d_zero`: vanishing stretching in 2D.
+       - `vortex_stretching_3d_positive_witness`: trace-free A with positive stretching.
+       - `ns3d_vortex_stretching_tilting_sharp`: joint sharp bound with
+         a nonnegative correction and both equality criteria for the actual curl.
+       - `ns3d_strain_vorticity_eigenframe_sharp`: strain discriminant bound
+         for the volume of w, Bw, B²w with a sharp correction and equality cases.
+       - `ns3d_cubic_strain_stretching_sharp`: sharp interval for tr(B³)
+         at fixed gradient energy, squared curl, stretching and squared tilting.
+       - `ns3d_lamb_helicity_sharp`: Lamb strain and shear at fixed speed and helicity.
     3. Pure polynomial Young's inequality (`4 * u^3 * v <= 3 * u^4 + v^4`)
        via exact SOS factorization `(u - v)^2 * (3*u^2 + 2*u*v + v^2) >= 0`.
     4. Minimal ordered-field + derivative + exp structure `RealCalcModel`
@@ -44,9 +48,8 @@
     It does NOT claim to solve the open Clay Millennium global regularity
     problem for arbitrary large smooth 3D initial data.
 
-  Zero imports, zero `set_option`, zero `sorry`, zero `admit`, zero
-  `native_decide`, zero `bv_decide`, zero `axiom`. Strictly standard axioms
-  (`propext`, `Classical.choice`, `Quot.sound`) or zero axioms.
+  Standalone proofs checked by the Lean kernel. Axiom dependencies are
+  contained in [`propext`, `Classical.choice`, `Quot.sound`].
 
   Author: Jarett Dunn (@staccoverflow)
   License: MIT
@@ -129,32 +132,32 @@ theorem lps_3d_range {p q : Nat} (h : isLPSCritical 3 p q) :
 
 /-! ## Section 2: Exact 2D-vs-3D vortex-stretching dichotomy -/
 
-/-- A 3D vector over `Int` (sufficient for exact algebraic identities and witnesses). -/
-structure Vec3 where
-  x : Int
-  y : Int
-  z : Int
+/-- A 3D vector, defaulting to the original integer coordinates. -/
+structure Vec3 (R : Type := Int) where
+  x : R
+  y : R
+  z : R
 
 /-- A 3x3 matrix representing the velocity gradient `grad u` (row `i`, col `j`). -/
-structure Mat3 where
-  a11 : Int
-  a12 : Int
-  a13 : Int
-  a21 : Int
-  a22 : Int
-  a23 : Int
-  a31 : Int
-  a32 : Int
-  a33 : Int
+structure Mat3 (R : Type := Int) where
+  a11 : R
+  a12 : R
+  a13 : R
+  a21 : R
+  a22 : R
+  a23 : R
+  a31 : R
+  a32 : R
+  a33 : R
 
-def Mat3.trace (A : Mat3) : Int := A.a11 + A.a22 + A.a33
+def Mat3.trace {R : Type} [Add R] (A : Mat3 R) : R := A.a11 + A.a22 + A.a33
 
-def Mat3.mulVec (A : Mat3) (v : Vec3) : Vec3 :=
+def Mat3.mulVec {R : Type} [Add R] [Mul R] (A : Mat3 R) (v : Vec3 R) : Vec3 R :=
   ⟨A.a11 * v.x + A.a12 * v.y + A.a13 * v.z,
    A.a21 * v.x + A.a22 * v.y + A.a23 * v.z,
    A.a31 * v.x + A.a32 * v.y + A.a33 * v.z⟩
 
-def Vec3.dot (u v : Vec3) : Int := u.x * v.x + u.y * v.y + u.z * v.z
+def Vec3.dot {R : Type} [Add R] [Mul R] (u v : Vec3 R) : R := u.x * v.x + u.y * v.y + u.z * v.z
 
 /-- Exact 2D vanishing of vortex stretching: when `omega = (0, 0, w3)` and
     `d_3 u = 0` (`a13 = a23 = a33 = 0`), `(omega . grad) u = 0` identically. -/
@@ -171,6 +174,1448 @@ theorem vortex_stretching_3d_positive_witness :
     let omega : Vec3 := ⟨0, 0, 1⟩
     A.trace = 0 ∧ Vec3.dot omega (A.mulVec omega) = 2 ∧ 0 < Vec3.dot omega (A.mulVec omega) := by
   decide
+
+/-! ### Stretching and tilting for the curl of the same gradient -/
+
+section VortexGeometry
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+def Vec3.normSq (u : Vec3 R) : R := u.dot u
+
+def Vec3.cross (u v : Vec3 R) : Vec3 R :=
+  ⟨u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x⟩
+
+/-- Vorticity for the convention Aᵢⱼ = ∂ⱼuᵢ. -/
+def Mat3.curl (A : Mat3 R) : Vec3 R :=
+  ⟨A.a32 - A.a23, A.a13 - A.a31, A.a21 - A.a12⟩
+
+private def Mat3.row₁ (A : Mat3 R) : Vec3 R := ⟨A.a11, A.a12, A.a13⟩
+private def Mat3.row₂ (A : Mat3 R) : Vec3 R := ⟨A.a21, A.a22, A.a23⟩
+private def Mat3.row₃ (A : Mat3 R) : Vec3 R := ⟨A.a31, A.a32, A.a33⟩
+
+/-- Squared Frobenius norm. -/
+def Mat3.frobSq (A : Mat3 R) : R :=
+  A.row₁.normSq + A.row₂.normSq + A.row₃.normSq
+
+/-- Twice the symmetric strain tensor, A + Aᵀ. -/
+def Mat3.twiceStrain (A : Mat3 R) : Mat3 R :=
+  ⟨2 * A.a11, A.a12 + A.a21, A.a13 + A.a31,
+   A.a12 + A.a21, 2 * A.a22, A.a23 + A.a32,
+   A.a13 + A.a31, A.a23 + A.a32, 2 * A.a33⟩
+
+private theorem lagrange_cross (w v : Vec3 R) :
+    (w.cross v).normSq = w.normSq * v.normSq - (w.dot v)^2 := by
+  simp only [Vec3.normSq, Vec3.cross, Vec3.dot]
+  grind
+
+private theorem strain_norm (A : Mat3 R) :
+    A.twiceStrain.frobSq = 4 * A.frobSq - 2 * A.curl.normSq := by
+  simp only [Mat3.frobSq, Mat3.row₁, Mat3.row₂, Mat3.row₃, Mat3.twiceStrain,
+    Mat3.curl, Vec3.normSq, Vec3.dot]
+  grind
+
+-- The skew part annihilates its own axial vector.
+private theorem strain_curl (A : Mat3 R) :
+    A.twiceStrain.mulVec A.curl =
+      let v := A.mulVec A.curl
+      (⟨2 * v.x, 2 * v.y, 2 * v.z⟩ : Vec3 R) := by
+  simp only [Mat3.mulVec, Mat3.twiceStrain, Mat3.curl, Vec3.mk.injEq]
+  grind
+
+-- U = r B − 2 w ⊗ v + p I with B = A + Aᵀ.
+private def Mat3.transverse (A : Mat3 R) (r p : R) (w v : Vec3 R) : Mat3 R :=
+  let B := A.twiceStrain
+  ⟨r * B.a11 - 2 * w.x * v.x + p, r * B.a12 - 2 * w.x * v.y, r * B.a13 - 2 * w.x * v.z,
+   r * B.a21 - 2 * w.y * v.x, r * B.a22 - 2 * w.y * v.y + p, r * B.a23 - 2 * w.y * v.z,
+   r * B.a31 - 2 * w.z * v.x, r * B.a32 - 2 * w.z * v.y, r * B.a33 - 2 * w.z * v.z + p⟩
+
+private theorem transverse_norm (A : Mat3 R) (r p : R) (w v : Vec3 R) :
+    (A.transverse r p w v).frobSq =
+      r^2 * A.twiceStrain.frobSq + 4 * w.normSq * v.normSq + 3 * p^2 -
+      4 * r * (v.dot (A.twiceStrain.mulVec w)) + 4 * r * p * A.trace - 4 * p * (w.dot v) := by
+  simp only [Mat3.transverse, Mat3.frobSq, Mat3.row₁, Mat3.row₂, Mat3.row₃,
+    Mat3.twiceStrain, Mat3.mulVec, Mat3.trace, Vec3.normSq, Vec3.dot]
+  grind
+
+private theorem transverse_mul (A : Mat3 R) (r p : R) (w v : Vec3 R) :
+    (A.transverse r p w v).mulVec w =
+      let b := A.twiceStrain.mulVec w
+      let q := p - 2 * w.dot v
+      (⟨r * b.x + q * w.x, r * b.y + q * w.y, r * b.z + q * w.z⟩ : Vec3 R) := by
+  simp only [Mat3.transverse, Mat3.mulVec, Vec3.dot, Vec3.mk.injEq]
+  grind
+
+private def Mat3.crossRowsSq (U : Mat3 R) (w : Vec3 R) : R :=
+  (w.cross U.row₁).normSq + (w.cross U.row₂).normSq + (w.cross U.row₃).normSq
+
+private theorem cross_rows (U : Mat3 R) (w : Vec3 R) :
+    U.crossRowsSq w = w.normSq * U.frobSq - (U.mulVec w).normSq := by
+  unfold Mat3.crossRowsSq Mat3.frobSq
+  rw [lagrange_cross, lagrange_cross, lagrange_cross]
+  have h : (U.mulVec w).normSq =
+      (w.dot U.row₁)^2 + (w.dot U.row₂)^2 + (w.dot U.row₃)^2 := by
+    simp only [Mat3.mulVec, Mat3.row₁, Mat3.row₂, Mat3.row₃, Vec3.normSq, Vec3.dot]
+    grind
+  rw [h]
+  grind
+
+/-- Squared residual of transverse strain. Each row of U is crossed with w,
+    so only the action of U on the plane perpendicular to w contributes. -/
+private def Mat3.transverseDefect (A : Mat3 R) : R :=
+  let w := A.curl
+  let v := A.mulVec w
+  (A.transverse w.normSq (w.dot v) w v).crossRowsSq w
+
+-- Lagrange's identity applied to the three rows gives a sum of nine squares.
+-- Keeping w and v independent up to this step avoids expanding a degree-eight
+-- polynomial in the entries of A. Here we use v = A w and (A + Aᵀ) w = 2 v.
+private theorem transverse_identity (A : Mat3 R) (h : A.trace = 0) :
+    let w := A.curl
+    let v := A.mulVec w
+    let W := w.normSq
+    let P := w.dot v
+    A.transverseDefect = 2 * W * ((2 * A.frobSq - W) * W^2 - 3 * P^2 - 4 * (w.cross v).normSq) := by
+  have h₁ (v : Vec3 R) : v.dot ⟨2 * v.x, 2 * v.y, 2 * v.z⟩ = 2 * v.normSq := by
+    simp only [Vec3.dot, Vec3.normSq]
+    grind
+  have h₂ (w v : Vec3 R) (r q : R) :
+      (⟨r * (2 * v.x) + q * w.x, r * (2 * v.y) + q * w.y, r * (2 * v.z) + q * w.z⟩ : Vec3 R).normSq =
+        4 * r^2 * v.normSq + 4 * r * q * w.dot v + q^2 * w.normSq := by
+    simp only [Vec3.dot, Vec3.normSq]
+    grind
+  dsimp only [Mat3.transverseDefect]
+  rw [cross_rows, transverse_norm, transverse_mul, strain_curl, strain_norm, h,
+    h₁, lagrange_cross]
+  dsimp only
+  rw [h₂]
+  grind
+
+private theorem transverse_form (A : Mat3 R) (r p : R) (w v y z : Vec3 R) :
+    y.dot ((A.transverse r p w v).mulVec z) =
+      r * (y.dot (A.mulVec z) + z.dot (A.mulVec y)) -
+      2 * (y.dot w) * (v.dot z) + p * (y.dot z) := by
+  simp only [Mat3.transverse, Mat3.twiceStrain, Mat3.mulVec, Vec3.dot]
+  grind
+
+private theorem transverse_perp (A : Mat3 R) (p : R) (z : Vec3 R) :
+    let w := A.curl
+    ((A.transverse w.normSq p w (A.mulVec w)).mulVec z).dot w = p * (z.dot w) := by
+  have hsymm (x y : Vec3 R) : x.dot y = y.dot x := by
+    simp only [Vec3.dot]
+    grind
+  have h (w : Vec3 R) : w.dot (A.mulVec z) + z.dot (A.mulVec w) =
+      z.dot (A.twiceStrain.mulVec w) := by
+    simp only [Vec3.dot, Mat3.mulVec, Mat3.twiceStrain]
+    grind
+  have h₂ (v : Vec3 R) : z.dot ⟨2 * v.x, 2 * v.y, 2 * v.z⟩ = 2 * (v.dot z) := by
+    simp only [Vec3.dot]
+    grind
+  dsimp only
+  rw [hsymm _ A.curl, transverse_form, h, strain_curl, h₂, hsymm A.curl z]
+  unfold Vec3.normSq
+  grind
+
+variable [LE R] [LT R] [Std.LawfulOrderLT R] [Std.IsLinearOrder R] [OrderedRing R]
+
+private theorem normSq_nonneg (v : Vec3 R) : 0 ≤ v.normSq := by
+  have hx : 0 ≤ v.x^2 := OrderedRing.sq_nonneg
+  have hy : 0 ≤ v.y^2 := OrderedRing.sq_nonneg
+  have hz : 0 ≤ v.z^2 := OrderedRing.sq_nonneg
+  simp only [Vec3.normSq, Vec3.dot, ← Semiring.pow_two]
+  grind
+
+private theorem normSq_zero {v : Vec3 R} (hv : v.normSq = 0) : v = ⟨0, 0, 0⟩ := by
+  have h (a b c : R) (e : a^2 + b^2 + c^2 = 0) : a = 0 := by
+    have hb : 0 ≤ b^2 := OrderedRing.sq_nonneg
+    have hc : 0 ≤ c^2 := OrderedRing.sq_nonneg
+    by_cases ha : a = 0
+    · exact ha
+    have := OrderedRing.sq_pos ha
+    grind
+  simp only [Vec3.normSq, Vec3.dot, ← Semiring.pow_two] at hv
+  have hx := h v.x v.y v.z hv
+  have hy := h v.y v.z v.x (by grind)
+  have hz := h v.z v.x v.y (by grind)
+  rw [show v = ⟨v.x, v.y, v.z⟩ from rfl, hx, hy, hz]
+
+private theorem frobSq_nonneg (A : Mat3 R) : 0 ≤ A.frobSq := by
+  have h₁ := normSq_nonneg A.row₁
+  have h₂ := normSq_nonneg A.row₂
+  have h₃ := normSq_nonneg A.row₃
+  unfold Mat3.frobSq
+  grind
+
+private theorem defect_nonneg (A : Mat3 R) : 0 ≤ A.transverseDefect := by
+  suffices ∀ (U : Mat3 R) (w : Vec3 R), 0 ≤ U.crossRowsSq w from this _ _
+  intro U w
+  have h₁ := normSq_nonneg (w.cross U.row₁)
+  have h₂ := normSq_nonneg (w.cross U.row₂)
+  have h₃ := normSq_nonneg (w.cross U.row₃)
+  unfold Mat3.crossRowsSq
+  grind
+
+private theorem cancel_pos {x y : R} (hx : 0 < x) (h : x * y = 0) : y = 0 := by
+  rcases LinearOrder.trichotomy 0 y with hy | hy | hy
+  · have := OrderedRing.mul_pos hx hy
+    grind
+  · exact hy.symm
+  · have := OrderedRing.mul_neg_of_pos_of_neg hx hy
+    grind
+
+-- A row is parallel to w iff it annihilates w-perpendicular vectors.
+private theorem row_perp (w u : Vec3 R) (hw : 0 < w.normSq) :
+    (w.cross u).normSq = 0 ↔ ∀ z : Vec3 R, z.dot w = 0 → u.dot z = 0 := by
+  constructor
+  · intro h z hz
+    have e : (w.cross u).dot (w.cross z) =
+        w.normSq * u.dot z - (w.dot u) * (z.dot w) := by
+      simp only [Vec3.dot, Vec3.cross, Vec3.normSq]
+      grind
+    apply cancel_pos hw
+    rw [normSq_zero h, hz] at e
+    simp only [Vec3.dot, Semiring.zero_mul, Semiring.add_zero] at e ⊢
+    grind
+  · intro h
+    let z := (w.cross u).cross w
+    have hz : z.dot w = 0 := by
+      simp only [z, Vec3.cross, Vec3.dot]
+      grind
+    rw [show (w.cross u).normSq = u.dot z from by
+      simp only [z, Vec3.cross, Vec3.dot, Vec3.normSq]
+      grind]
+    exact h z hz
+
+private theorem rows_perp (U : Mat3 R) (w : Vec3 R) (hw : 0 < w.normSq) :
+    U.crossRowsSq w = 0 ↔ ∀ z : Vec3 R, z.dot w = 0 → U.mulVec z = ⟨0, 0, 0⟩ := by
+  have hrows (z : Vec3 R) : U.mulVec z = ⟨U.row₁.dot z, U.row₂.dot z, U.row₃.dot z⟩ := rfl
+  have h₁ := normSq_nonneg (w.cross U.row₁)
+  have h₂ := normSq_nonneg (w.cross U.row₂)
+  have h₃ := normSq_nonneg (w.cross U.row₃)
+  unfold Mat3.crossRowsSq
+  simp only [hrows, Vec3.mk.injEq]
+  constructor
+  · intro h z hz
+    exact ⟨(row_perp w U.row₁ hw).mp (by grind) z hz,
+           (row_perp w U.row₂ hw).mp (by grind) z hz,
+           (row_perp w U.row₃ hw).mp (by grind) z hz⟩
+  · intro h
+    rw [(row_perp w U.row₁ hw).mpr (fun z hz => (h z hz).1),
+        (row_perp w U.row₂ hw).mpr (fun z hz => (h z hz).2.1),
+        (row_perp w U.row₃ hw).mpr (fun z hz => (h z hz).2.2),
+        Semiring.add_zero, Semiring.add_zero]
+
+-- Polarization on the transverse plane recovers the whole restricted operator.
+private theorem transverse_zero (A : Mat3 R) (hw : 0 < A.curl.normSq) :
+    let w := A.curl
+    let P := w.dot (A.mulVec w)
+    A.transverseDefect = 0 ↔
+      ∀ z : Vec3 R, z.dot w = 0 → 2 * w.normSq * (z.dot (A.mulVec z)) + P * z.normSq = 0 := by
+  let w := A.curl
+  let v := A.mulVec w
+  let P := w.dot v
+  let U := A.transverse w.normSq P w v
+  have hf (y z : Vec3 R) (hy : y.dot w = 0) :
+      y.dot (U.mulVec z) =
+        w.normSq * (y.dot (A.mulVec z) + z.dot (A.mulVec y)) + P * (y.dot z) := by
+    unfold U
+    rw [transverse_form, hy]
+    grind
+  have hq (z : Vec3 R) (hz : z.dot w = 0) :
+      z.dot (U.mulVec z) = 2 * w.normSq * (z.dot (A.mulVec z)) + P * z.normSq := by
+    rw [hf z z hz]
+    unfold Vec3.normSq
+    grind
+  change U.crossRowsSq w = 0 ↔ _
+  rw [rows_perp U w hw]
+  constructor
+  · intro h z hz
+    rw [← hq z hz, h z hz]
+    simp only [Vec3.dot, Semiring.mul_zero, Semiring.add_zero]
+  · intro h z hz
+    let y := U.mulVec z
+    have hy : y.dot w = 0 := by
+      change (U.mulVec z).dot w = 0
+      rw [transverse_perp A P z, hz, Semiring.mul_zero]
+    let s : Vec3 R := ⟨y.x + z.x, y.y + z.y, y.z + z.z⟩
+    have hs : s.dot w = 0 := by
+      simp only [s, Vec3.dot] at hy hz ⊢
+      grind
+    have he : s.dot (U.mulVec s) =
+        y.dot (U.mulVec y) + z.dot (U.mulVec z) + y.dot (U.mulVec z) + z.dot (U.mulVec y) := by
+      simp only [s, Mat3.mulVec, Vec3.dot]
+      grind
+    have hsymm : z.dot (U.mulVec y) = y.dot (U.mulVec z) := by
+      have eq : z.dot y = y.dot z := by
+        simp only [Vec3.dot]
+        grind
+      rw [hf z y hz, hf y z hy, eq]
+      grind
+    rw [hq s hs, hq y hy, hq z hz, h s hs, h y hy, h z hz, hsymm] at he
+    apply normSq_zero
+    change y.dot (U.mulVec z) = 0
+    grind
+
+-- The scalar correction measures departure from the optimal vorticity fraction.
+private theorem cubic_balance (G W J : R) (Q : Prop) (hG : 0 ≤ G) (hW : 0 ≤ W)
+    (h : J + (3 * W - 4 * G)^2 * (3 * W + 2 * G) ≤ 32 * G^3)
+    (he : J + (3 * W - 4 * G)^2 * (3 * W + 2 * G) = 32 * G^3 ↔ Q) :
+    J = 32 * G^3 ↔ 3 * W = 4 * G ∧ Q := by
+  constructor
+  · intro hj
+    have hb : 3 * W = 4 * G := by
+      by_cases e : 3 * W - 4 * G = 0
+      · grind
+      have hp : 0 < 3 * W + 2 * G := by grind
+      have := OrderedRing.mul_pos (OrderedRing.sq_pos e) hp
+      grind
+    exact ⟨hb, he.mp (by rw [hb]; grind)⟩
+  · rintro ⟨hb, hq⟩
+    have := he.mpr hq
+    rw [hb] at this
+    grind
+
+/-- Sharp joint estimate for stretching and tilting at a trace-free velocity gradient.
+    For its own vorticity w, set W = |w|², G = |A|²_F and P = w · A w.
+    The squared tilting term is |w × A w|². For w ≠ 0, equality in the
+    corrected bound means that the strain restricted to w⊥ is isotropic.
+    Saturating the uncorrected bound additionally requires 3 W = 4 G.
+    At w = 0 the transverse condition is vacuous and the corrected bound
+    is an equality. No division, normalization or spectral assumptions enter. -/
+theorem ns3d_vortex_stretching_tilting_sharp (A : Mat3 R) (h : A.trace = 0) :
+    let w := A.curl
+    let W := w.normSq
+    let G := A.frobSq
+    let P := w.dot (A.mulVec w)
+    let J := 81 * P^2 + 108 * (w.cross (A.mulVec w)).normSq
+    let correction := (3 * W - 4 * G)^2 * (3 * W + 2 * G)
+    let isotropic := ∀ z : Vec3 R, z.dot w = 0 → 2 * W * (z.dot (A.mulVec z)) + P * z.normSq = 0
+    J ≤ 32 * G^3 ∧
+    J + correction ≤ 32 * G^3 ∧
+    (J + correction = 32 * G^3 ↔ isotropic) ∧
+    (J = 32 * G^3 ↔ 3 * W = 4 * G ∧ isotropic) := by
+  intro w W G P J correction isotropic
+  have hW : 0 ≤ W := normSq_nonneg w
+  have sharp : J + correction ≤ 32 * G^3 ∧ (J + correction = 32 * G^3 ↔ isotropic) := by
+    rcases PartialOrder.le_iff_lt_or_eq.mp hW with hp | hz
+    · -- The cubic remainder factors as
+      -- 32 G³ − (3 W − 4 G)²(3 W + 2 G) = 27 W²(2 G − W).
+      have e : 2 * W * (32 * G^3 - (J + correction)) = 27 * A.transverseDefect := by
+        rw [transverse_identity A h]
+        unfold correction J P G W w
+        grind
+      have hp₂ : 0 < 2 * W := by grind
+      have hp₂₇ : (0 : R) < 27 := by grind
+      have hi := transverse_zero A hp
+      constructor
+      · apply OrderedAdd.sub_nonneg_iff.mp
+        apply LinearOrder.le_of_not_lt
+        intro hn
+        have hneg := OrderedRing.mul_neg_of_pos_of_neg hp₂ hn
+        rw [e] at hneg
+        exact Std.not_le_of_gt hneg
+          (OrderedRing.mul_nonneg (Std.le_of_lt hp₂₇) (defect_nonneg A))
+      · constructor
+        · intro ht
+          apply hi.mp
+          apply cancel_pos hp₂₇
+          rw [← e, ht]
+          grind
+        · intro ht
+          rw [hi.mpr ht, Semiring.mul_zero] at e
+          have := cancel_pos hp₂ e
+          grind
+    · have hw := normSq_zero hz.symm
+      have he : J + correction = 32 * G^3 := by
+        unfold J correction W P
+        rw [hw]
+        simp only [Vec3.normSq, Vec3.dot, Vec3.cross]
+        grind
+      have hi : isotropic := by
+        intro z _
+        unfold W P
+        rw [hw]
+        simp only [Vec3.normSq, Vec3.dot]
+        grind
+      exact ⟨by rw [he]; exact Std.le_refl _, iff_of_true he hi⟩
+  have hG : 0 ≤ G := frobSq_nonneg A
+  have hc : 0 ≤ correction :=
+    OrderedRing.mul_nonneg OrderedRing.sq_nonneg (by grind)
+  have hJ : J ≤ 32 * G^3 := by
+    have := sharp.1
+    grind
+  exact ⟨hJ, sharp.1, sharp.2, cubic_balance G W J isotropic hG hW sharp.1 sharp.2⟩
+
+end VortexGeometry
+
+-- Exact sharpness witnesses over the integers. Each of the first two saturates
+-- the cubic estimate with only one of the two production terms nonzero.
+example :
+    let A : Mat3 := ⟨-1, -3, 4, 5, -1, 0, 0, 4, 2⟩
+    let w := A.curl
+    let P := w.dot (A.mulVec w)
+    A.trace = 0 ∧ P = 384 ∧ (w.cross (A.mulVec w)).normSq = 0 ∧
+      81 * P^2 = 32 * A.frobSq^3 := by decide
+
+example :
+    let A : Mat3 := ⟨0, -2, 1, 2, 0, 1, 1, 1, 0⟩
+    let w := A.curl
+    let L := (w.cross (A.mulVec w)).normSq
+    A.trace = 0 ∧ w.dot (A.mulVec w) = 0 ∧ L = 512 ∧
+      108 * L = 32 * A.frobSq^3 := by decide
+
+-- The correction also has optimal coefficient, even with both terms active.
+example :
+    let A : Mat3 := ⟨-1, -1, 1, 1, -1, 2, 1, 2, 2⟩
+    let w := A.curl
+    let P := w.dot (A.mulVec w)
+    let L := (w.cross (A.mulVec w)).normSq
+    let C := (3 * w.normSq - 4 * A.frobSq)^2 * (3 * w.normSq + 2 * A.frobSq)
+    A.trace = 0 ∧ P = 8 ∧ L = 80 ∧ C = 172800 ∧
+      81 * P^2 + 108 * L + C = 32 * A.frobSq^3 := by decide
+
+/-! ### Vorticity in the strain eigenframe -/
+
+section StrainEigenframe
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+/-- Determinant of a 3 by 3 matrix. -/
+def Mat3.det (B : Mat3 R) : R :=
+  B.a11 * (B.a22 * B.a33 - B.a23 * B.a32) -
+  B.a12 * (B.a21 * B.a33 - B.a23 * B.a31) +
+  B.a13 * (B.a21 * B.a32 - B.a22 * B.a31)
+
+-- Eliminate the third diagonal entry before doing any polynomial arithmetic.
+private def strainFrame (a b f g k : R) : Mat3 R :=
+  ⟨a, f, g, f, b, k, g, k, -(a + b)⟩
+
+private def halfTraceSq (a b f g k : R) : R :=
+  a^2 + a * b + b^2 + f^2 + g^2 + k^2
+
+private theorem strain_parameters (A : Mat3 R) (h : A.trace = 0) :
+    ∃ a b f g k : R, A.twiceStrain = strainFrame a b f g k ∧
+      2 * A.frobSq - A.curl.normSq = halfTraceSq a b f g k := by
+  refine ⟨2 * A.a11, 2 * A.a22, A.a12 + A.a21, A.a13 + A.a31, A.a23 + A.a32, ?_, ?_⟩
+  · simp only [Mat3.trace, Mat3.twiceStrain, strainFrame, Mat3.mk.injEq] at *
+    grind
+  · simp only [Mat3.trace, Mat3.frobSq, Mat3.row₁, Mat3.row₂, Mat3.row₃, Mat3.curl,
+      Vec3.normSq, Vec3.dot, halfTraceSq] at *
+    grind
+
+-- The entries of the Gram matrix of w, Bw, B²w reduce to three moments.
+private theorem strain_moments (a b f g k : R) (w : Vec3 R) :
+    let B := strainFrame a b f g k
+    let c := halfTraceSq a b f g k
+    let v := B.mulVec w
+    let u := B.mulVec v
+    w.dot u = v.normSq ∧
+    v.dot u = c * w.dot v + B.det * w.normSq ∧
+    u.normSq = c * v.normSq + B.det * w.dot v := by
+  simp only [strainFrame, halfTraceSq, Mat3.mulVec, Mat3.det, Vec3.normSq, Vec3.dot]
+  grind
+
+-- Evaluate C = T(3B² − 2cI) + H B on a vector with successive images v and u.
+private def momentResidual (c T H : R) (w v u : Vec3 R) : Vec3 R :=
+  ⟨T * (3 * u.x - 2 * c * w.x) + H * v.x,
+   T * (3 * u.y - 2 * c * w.y) + H * v.y,
+   T * (3 * u.z - 2 * c * w.z) + H * v.z⟩
+
+private theorem moment_squares (a b f g k T H : R) :
+    let B := strainFrame a b f g k
+    let c := halfTraceSq a b f g k
+    let C := fun x => momentResidual c T H x (B.mulVec x) (B.mulVec (B.mulVec x))
+    2 * (3 * c^2 * T^2 + 9 * B.det * T * H + c * H^2) =
+      (C ⟨1, 0, 0⟩).normSq + (C ⟨0, 1, 0⟩).normSq + (C ⟨0, 0, 1⟩).normSq := by
+  simp only [momentResidual, strainFrame, halfTraceSq, Mat3.mulVec, Mat3.det,
+    Vec3.normSq, Vec3.dot, Semiring.mul_zero, Semiring.mul_one,
+    Semiring.add_zero]
+  grind
+
+private theorem gram_volume (w v u : Vec3 R) :
+    ((w.cross v).dot u)^2 =
+      w.normSq * v.normSq * u.normSq + 2 * w.dot v * w.dot u * v.dot u -
+      w.normSq * (v.dot u)^2 - v.normSq * (w.dot u)^2 - u.normSq * (w.dot v)^2 := by
+  simp only [Vec3.cross, Vec3.normSq, Vec3.dot]
+  grind
+
+private theorem residual_norm (c T H : R) (w v u : Vec3 R) :
+    (momentResidual c T H w v u).normSq =
+      9 * T^2 * u.normSq + H^2 * v.normSq + 4 * c^2 * T^2 * w.normSq +
+      6 * T * H * v.dot u - 12 * c * T^2 * w.dot u - 4 * c * T * H * w.dot v := by
+  simp only [momentResidual, Vec3.normSq, Vec3.dot]
+  grind
+
+-- Keep all three vectors opaque when collecting the invariant polynomials.
+private theorem moment_gap (c d : R) (w v u : Vec3 R) (h₁ : w.dot u = v.normSq)
+    (h₂ : v.dot u = c * w.dot v + d * w.normSq)
+    (h₃ : u.normSq = c * v.normSq + d * w.dot v) :
+    let W := w.normSq
+    let T := w.dot v
+    let H := 2 * c * W - 3 * v.normSq
+    let F := 3 * c^2 * T^2 + 9 * d * T * H + c * H^2
+    let Δ := 4 * c^3 - 27 * d^2
+    Δ * W^3 = 27 * ((w.cross v).dot u)^2 + W * F +
+      3 * (momentResidual c T H w v u).normSq := by
+  dsimp only
+  rw [gram_volume, residual_norm, h₁, h₂, h₃]
+  grind
+
+-- Detect the remaining equality cases when the three vectors are dependent.
+private theorem residual_axis (c d : R) (w v u : Vec3 R) (h₁ : w.dot u = v.normSq)
+    (h₂ : v.dot u = c * w.dot v + d * w.normSq)
+    (h₃ : u.normSq = c * v.normSq + d * w.dot v) :
+    let W := w.normSq
+    let T := w.dot v
+    let H := 2 * c * W - 3 * v.normSq
+    let F := 3 * c^2 * T^2 + 9 * d * T * H + c * H^2
+    let Δ := 4 * c^3 - 27 * d^2
+    let r := momentResidual c T H w v u
+    3 * Δ * (w.cross v).normSq =
+      2 * c * (Δ * W^2 - F) - 6 * c^2 * r.dot v + 27 * d * r.dot u := by
+  have hv (T H : R) : (momentResidual c T H w v u).dot v =
+      T * (3 * v.dot u - 2 * c * w.dot v) + H * v.normSq := by
+    simp only [momentResidual, Vec3.normSq, Vec3.dot]
+    grind
+  have hu (T H : R) : (momentResidual c T H w v u).dot u =
+      T * (3 * u.normSq - 2 * c * w.dot u) + H * v.dot u := by
+    simp only [momentResidual, Vec3.normSq, Vec3.dot]
+    grind
+  dsimp only
+  rw [lagrange_cross, hv, hu, h₁, h₂, h₃]
+  grind
+
+private theorem residual_of_axis (B : Mat3 R) (c : R) (w : Vec3 R)
+    (hz : w.cross (B.mulVec w) = ⟨0, 0, 0⟩) :
+    let v := B.mulVec w
+    momentResidual c (w.dot v) (2 * c * w.normSq - 3 * v.normSq) w v (B.mulVec v) =
+      ⟨0, 0, 0⟩ := by
+  let v := B.mulVec w
+  have e :
+      momentResidual c (w.dot v) (2 * c * w.normSq - 3 * v.normSq) w v (B.mulVec v) =
+        let n := w.cross v
+        let x := B.mulVec (n.cross v)
+        let y := n.cross w
+        ⟨3 * x.x + 2 * c * y.x, 3 * x.y + 2 * c * y.y, 3 * x.z + 2 * c * y.z⟩ := by
+    clear hz
+    simp only [v, momentResidual, Vec3.normSq, Vec3.dot, Vec3.cross, Mat3.mulVec, Vec3.mk.injEq]
+    grind
+  dsimp only
+  rw [e]
+  unfold v
+  rw [hz]
+  simp only [Vec3.cross, Mat3.mulVec, Vec3.mk.injEq]
+  grind
+
+variable [LE R] [LT R] [Std.LawfulOrderLT R] [Std.IsLinearOrder R] [OrderedRing R]
+
+private theorem cancel_ne {x y : R} (hx : x ≠ 0) (h : x * y = 0) : y = 0 := by
+  apply cancel_pos (OrderedRing.sq_pos hx)
+  rw [Semiring.pow_two, Semiring.mul_assoc, h, Semiring.mul_zero]
+
+private theorem moment_nonneg (a b f g k T H : R) :
+    let c := halfTraceSq a b f g k
+    let d := (strainFrame a b f g k).det
+    0 ≤ 3 * c^2 * T^2 + 9 * d * T * H + c * H^2 := by
+  have s (x y z : Vec3 R) (q : R)
+      (e : 2 * q = x.normSq + y.normSq + z.normSq) : 0 ≤ q := by
+    have := normSq_nonneg x
+    have := normSq_nonneg y
+    have := normSq_nonneg z
+    grind
+  exact s _ _ _ _ (moment_squares a b f g k T H)
+
+-- When the volume is nonzero, the two coefficients are detected separately.
+private theorem residual_independent (c T H : R) (w v u : Vec3 R)
+    (hk : (w.cross v).dot u ≠ 0)
+    (hr : momentResidual c T H w v u = ⟨0, 0, 0⟩) : T = 0 ∧ H = 0 := by
+  have e : (w.cross v).dot u * (3 * T) = (w.cross v).dot (momentResidual c T H w v u) ∧
+      (w.cross v).dot u * H = (u.cross w).dot (momentResidual c T H w v u) := by
+    clear hr hk
+    simp only [momentResidual, Vec3.dot, Vec3.cross]
+    grind
+  rw [hr] at e
+  simp only [Vec3.dot, Semiring.mul_zero, Semiring.add_zero] at e
+  have := cancel_ne hk e.1
+  exact ⟨by grind, cancel_ne hk e.2⟩
+
+private theorem residual_dependent (c d Δ W F K : R) (n r v u : Vec3 R)
+    (hΔ : Δ ≠ 0) (hW : W ≠ 0) (hk : K = 0) (hr : r = ⟨0, 0, 0⟩)
+    (he : 27 * K^2 + W * F = Δ * W^3)
+    (ha : 3 * Δ * n.normSq =
+      2 * c * (Δ * W^2 - F) - 6 * c^2 * r.dot v + 27 * d * r.dot u) :
+    n = ⟨0, 0, 0⟩ := by
+  have hF : Δ * W^2 - F = 0 := by
+    apply cancel_ne hW
+    rw [hk] at he
+    grind
+  rw [hr, hF] at ha
+  simp only [Vec3.dot, Semiring.zero_mul, Semiring.add_zero, Semiring.mul_zero] at ha
+  apply normSq_zero
+  apply cancel_ne hΔ
+  grind
+
+/-- Sharp discriminant bound for the oriented volume K of w, Bw, B²w.
+    Here w is the actual curl, B = A + Aᵀ and det(tI − B) = t³ − ct − d.
+    For simple spectrum, equality requires balanced moments T = H = 0
+    (equal squared vorticity components in an orthonormal strain eigenbasis).
+    Including the nonnegative correction W F also allows eigenvector alignment.
+    The statement requires neither a chosen eigenbasis nor division. -/
+theorem ns3d_strain_vorticity_eigenframe_sharp (A : Mat3 R) (h : A.trace = 0) :
+    let w := A.curl
+    let B := A.twiceStrain
+    let v := B.mulVec w
+    let u := B.mulVec v
+    let W := w.normSq
+    let c := 2 * A.frobSq - W
+    let d := B.det
+    let Δ := 4 * c^3 - 27 * d^2
+    let K := (w.cross v).dot u
+    let T := w.dot v
+    let H := 2 * c * W - 3 * v.normSq
+    let F := 3 * c^2 * T^2 + 9 * d * T * H + c * H^2
+    0 ≤ F ∧
+    27 * K^2 ≤ Δ * W^3 ∧
+    27 * K^2 + W * F ≤ Δ * W^3 ∧
+    (27 * K^2 = Δ * W^3 ↔ Δ = 0 ∨ (T = 0 ∧ H = 0)) ∧
+    (27 * K^2 + W * F = Δ * W^3 ↔ Δ = 0 ∨ (T = 0 ∧ H = 0) ∨ w.cross v = ⟨0, 0, 0⟩) := by
+  intro w B v u W c d Δ K T H F
+  let r := momentResidual c T H w v u
+  obtain ⟨a, b, f, g, k, eB, ec⟩ := strain_parameters A h
+  change B = _ at eB
+  change c = _ at ec
+  have hm : w.dot u = v.normSq ∧ v.dot u = c * T + d * W ∧ u.normSq = c * v.normSq + d * T := by
+    unfold u T v d
+    rw [eB, ec]
+    exact strain_moments a b f g k A.curl
+  have hF : 0 ≤ F := by
+    unfold F d
+    rw [eB, ec]
+    exact moment_nonneg a b f g k T H
+  have gap : Δ * W^3 = 27 * K^2 + W * F + 3 * r.normSq :=
+    moment_gap c d w v u hm.1 hm.2.1 hm.2.2
+  have hwf : 0 ≤ W * F := OrderedRing.mul_nonneg (normSq_nonneg w) hF
+  have hr : 0 ≤ r.normSq := normSq_nonneg r
+  have hk : 0 ≤ K^2 := OrderedRing.sq_nonneg
+  have balanced (ht : T = 0) (hh : H = 0) : F = 0 ∧ r.normSq = 0 := by
+    unfold F r
+    rw [ht, hh]
+    simp only [momentResidual, Vec3.normSq, Vec3.dot]
+    grind
+  have still (hz : W = 0) : T = 0 ∧ H = 0 := by
+    have ew : w = ⟨0, 0, 0⟩ := normSq_zero hz
+    unfold T H v
+    rw [hz, ew]
+    simp only [Mat3.mulVec, Vec3.normSq, Vec3.dot]
+    grind
+  refine ⟨hF, by grind, by grind, ⟨?_, ?_⟩, ⟨?_, ?_⟩⟩
+  · intro he
+    by_cases hΔ : Δ = 0
+    · exact Or.inl hΔ
+    right
+    by_cases hz : W = 0
+    · exact still hz
+    have hK : K ≠ 0 := by
+      intro e
+      have e₁ : W * (W * (W * Δ)) = 0 := by
+        rw [e] at he
+        grind
+      exact hΔ (cancel_ne hz (cancel_ne hz (cancel_ne hz e₁)))
+    exact residual_independent c T H w v u hK (normSq_zero (by grind : r.normSq = 0))
+  · rintro (hΔ | ⟨ht, hh⟩)
+    · rw [hΔ] at gap ⊢
+      grind
+    · have := balanced ht hh
+      grind
+  · intro he
+    by_cases hΔ : Δ = 0
+    · exact Or.inl hΔ
+    right
+    by_cases hz : W = 0
+    · exact Or.inl (still hz)
+    have er : r = ⟨0, 0, 0⟩ := normSq_zero (by grind)
+    by_cases hK : K = 0
+    · exact Or.inr (residual_dependent c d Δ W F K (w.cross v) r v u hΔ hz hK er he
+        (residual_axis c d w v u hm.1 hm.2.1 hm.2.2))
+    · exact Or.inl (residual_independent c T H w v u hK er)
+  · rintro (hΔ | ⟨ht, hh⟩ | ha)
+    · rw [hΔ] at gap ⊢
+      grind
+    · have := balanced ht hh
+      grind
+    · have er : r = ⟨0, 0, 0⟩ := residual_of_axis B c w ha
+      rw [er] at gap
+      simp only [Vec3.normSq, Vec3.dot, Semiring.add_zero, Semiring.mul_zero] at gap
+      exact gap.symm
+
+end StrainEigenframe
+
+-- The same simple strain spectrum gives sharpness of both coefficients.
+-- Balanced squared components force the coefficient of K² to be at most 27.
+example :
+    let A : Mat3 := ⟨1, -1, 1, 1, 2, -1, -1, 1, -3⟩
+    let w := A.curl
+    let B := A.twiceStrain
+    let v := B.mulVec w
+    let c := 2 * A.frobSq - w.normSq
+    let Δ := 4 * c^3 - 27 * B.det^2
+    let K := (w.cross v).dot (B.mulVec v)
+    A.trace = 0 ∧ Δ = 25600 ∧ K = 1280 ∧ w.dot v = 0 ∧
+      2 * c * w.normSq = 3 * v.normSq ∧ 27 * K^2 = Δ * w.normSq^3 := by decide
+
+-- An aligned curl saturates the correction with nonzero W F.
+example :
+    let A : Mat3 := ⟨1, -1, 0, 1, 2, 0, 0, 0, -3⟩
+    let w := A.curl
+    let B := A.twiceStrain
+    let v := B.mulVec w
+    let W := w.normSq
+    let c := 2 * A.frobSq - W
+    let Δ := 4 * c^3 - 27 * B.det^2
+    let T := w.dot v
+    let H := 2 * c * W - 3 * v.normSq
+    let F := 3 * c^2 * T^2 + 9 * B.det * T * H + c * H^2
+    A.trace = 0 ∧ (w.cross v).normSq = 0 ∧ Δ = 25600 ∧
+      W * F = 1638400 ∧ W * F = Δ * W^3 := by decide
+
+-- The old data (G, W, P, L) do not determine the discriminant or the volume.
+-- The repeated spectrum and the strict case even have the same w and Aw.
+example :
+    let A : Mat3 := ⟨-1, 0, 2, 2, -1, 2, 2, 2, 2⟩
+    let D : Mat3 := ⟨0, -1, 2, 1, -2, 2, 2, 2, 2⟩
+    let data := fun (M : Mat3) =>
+      let w := M.curl
+      let v := M.mulVec w
+      (M.trace, M.frobSq, w.normSq, w.dot v, (w.cross v).normSq)
+    let volume := fun (M : Mat3) =>
+      let w := M.curl
+      let B := M.twiceStrain
+      let v := B.mulVec w
+      let c := 2 * M.frobSq - w.normSq
+      (4 * c^3 - 27 * B.det^2, (w.cross v).dot (B.mulVec v))
+    data A = (0, 26, 4, 8, 128) ∧ data D = data A ∧
+      volume A = (0, 0) ∧ volume D = (331776, -512) := by decide
+
+/-! ### Cubic strain at fixed vortex stretching and tilting -/
+
+section CubicStrain
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+/-- Trace of B³, contracting row i with B applied to column i. -/
+def Mat3.traceCube (B : Mat3 R) : R :=
+  B.row₁.dot (B.mulVec ⟨B.a11, B.a21, B.a31⟩) +
+  B.row₂.dot (B.mulVec ⟨B.a12, B.a22, B.a32⟩) +
+  B.row₃.dot (B.mulVec ⟨B.a13, B.a23, B.a33⟩)
+
+private theorem strain_trace_cube (a b f g k : R) :
+    let B := strainFrame a b f g k
+    B.traceCube = 3 * B.det := by
+  simp only [Mat3.traceCube, Mat3.row₁, Mat3.row₂, Mat3.row₃, Mat3.mulVec,
+    Vec3.dot, Mat3.det, strainFrame]
+  grind
+
+-- Complete the square in d in the Gram determinant of w, Bw, B²w.
+-- Keeping the three vectors separate avoids expanding the gradient entries.
+private theorem cubic_strain_gap (c d : R) (w v u : Vec3 R)
+    (h₁ : w.dot u = v.normSq)
+    (h₂ : v.dot u = c * w.dot v + d * w.normSq)
+    (h₃ : u.normSq = c * v.normSq + d * w.dot v) :
+    let W := w.normSq
+    let T := w.dot v
+    let N := (w.cross v).normSq
+    let K := (w.cross v).dot u
+    (2 * d * W^3 + T * (2 * c * W^2 - 2 * T^2 - 3 * N))^2 + 4 * W^3 * K^2 =
+      N^2 * (4 * c * W^2 - 3 * T^2 - 4 * N) := by
+  dsimp only
+  rw [lagrange_cross, gram_volume, h₁, h₂, h₃]
+  grind
+
+private theorem curl_moments (A : Mat3 R) :
+    let w := A.curl
+    let v := A.twiceStrain.mulVec w
+    w.dot v = 2 * w.dot (A.mulVec w) ∧
+      (w.cross v).normSq = 4 * (w.cross (A.mulVec w)).normSq := by
+  dsimp only
+  rw [strain_curl]
+  simp only [Vec3.normSq, Vec3.dot, Vec3.cross]
+  grind
+
+variable [LE R] [LT R] [Std.LawfulOrderLT R] [Std.IsLinearOrder R] [OrderedRing R]
+
+/-- Sharp two-sided constraint on C = tr(B³) for B = A + Aᵀ, at fixed
+    gradient energy, squared curl W, stretching P and squared tilting L.
+    For W ≠ 0 the endpoints coincide if L or the transverse defect D vanishes.
+    Equality holds exactly when w, Bw, B²w have zero oriented volume K.
+    No normalization of the curl or choice of principal axes is required. -/
+theorem ns3d_cubic_strain_stretching_sharp (A : Mat3 R) (h : A.trace = 0) :
+    let w := A.curl
+    let W := w.normSq
+    let P := w.dot (A.mulVec w)
+    let L := (w.cross (A.mulVec w)).normSq
+    let c := 2 * A.frobSq - W
+    let B := A.twiceStrain
+    let C := B.traceCube
+    let v := B.mulVec w
+    let K := (w.cross v).dot (B.mulVec v)
+    let D := c * W^2 - 3 * P^2 - 4 * L
+    let M := C * W^3 + 6 * P * (c * W^2 - 4 * P^2 - 6 * L)
+    0 ≤ D ∧
+    M^2 ≤ 144 * L^2 * D ∧
+    (M^2 = 144 * L^2 * D ↔ K = 0) ∧
+    M^2 + 9 * W^3 * K^2 = 144 * L^2 * D := by
+  intro w W P L c B C v K D M
+  have hD : 0 ≤ D := by
+    have hi := (ns3d_vortex_stretching_tilting_sharp A h).2.1
+    unfold D c W P L w
+    grind
+  obtain ⟨a, b, f, g, k, eB, ec⟩ := strain_parameters A h
+  change B = _ at eB
+  change c = _ at ec
+  have hC : C = 3 * B.det := by
+    unfold C
+    rw [eB]
+    exact strain_trace_cube a b f g k
+  have gap : M^2 + 9 * W^3 * K^2 = 144 * L^2 * D := by
+    let u := B.mulVec v
+    have hm : w.dot u = v.normSq ∧ v.dot u = c * w.dot v + B.det * W ∧
+        u.normSq = c * v.normSq + B.det * w.dot v := by
+      unfold u v
+      rw [eB, ec]
+      exact strain_moments a b f g k w
+    have hg := cubic_strain_gap c B.det w v u hm.1 hm.2.1 hm.2.2
+    have hv : w.dot v = 2 * P ∧ (w.cross v).normSq = 4 * L := curl_moments A
+    dsimp only at hg
+    rw [hv.1, hv.2] at hg
+    unfold M D K W
+    rw [hC]
+    unfold u at hg
+    grind
+  have hW : 0 ≤ W := normSq_nonneg w
+  have hw₃ : 0 ≤ W^3 := by
+    rw [show W^3 = W^2 * W by grind]
+    exact OrderedRing.mul_nonneg OrderedRing.sq_nonneg hW
+  have hk : 0 ≤ W^3 * K^2 := OrderedRing.mul_nonneg hw₃ OrderedRing.sq_nonneg
+  refine ⟨hD, by grind, ⟨?_, ?_⟩, gap⟩
+  · intro he
+    by_cases hz : W = 0
+    · have ew : w = ⟨0, 0, 0⟩ := normSq_zero hz
+      unfold K
+      rw [ew]
+      simp only [Vec3.cross, Vec3.dot]
+      grind
+    have e : W * (W * (W * (K * K))) = 0 := by grind
+    have e₂ := cancel_ne hz (cancel_ne hz (cancel_ne hz e))
+    by_cases hK : K = 0
+    · exact hK
+    exact cancel_ne hK e₂
+  · intro he
+    rw [he] at gap
+    grind
+
+end CubicStrain
+
+-- Vary (x,y) on a circle to keep W, P, L and c fixed. The centered cubic
+-- is proportional to x and the oriented volume to y. This parametrization
+-- uses the gradient's own curl throughout, including at the two endpoints.
+private theorem cubic_strain_family {R : Type} [Lean.Grind.CommRing R] (a b z x y : R) :
+    let A : Mat3 R := ⟨2 * a, b, 0, b, -a + x, y - z, 0, y + z, -a - x⟩
+    let w := A.curl
+    let W := w.normSq
+    let P := w.dot (A.mulVec w)
+    let L := (w.cross (A.mulVec w)).normSq
+    let c := 2 * A.frobSq - W
+    let B := A.twiceStrain
+    let v := B.mulVec w
+    let K := (w.cross v).dot (B.mulVec v)
+    let D := c * W^2 - 3 * P^2 - 4 * L
+    let M := B.traceCube * W^3 + 6 * P * (c * W^2 - 4 * P^2 - 6 * L)
+    A.trace = 0 ∧ W = 4 * z^2 ∧ P = 8 * a * z^2 ∧ L = 16 * b^2 * z^4 ∧
+    c = 4 * (3 * a^2 + b^2 + x^2 + y^2) ∧ D = 64 * z^4 * (x^2 + y^2) ∧
+    M = 1536 * b^2 * z^6 * x ∧ K = 64 * b^2 * z^3 * y := by
+  simp only [Mat3.trace, Mat3.curl, Mat3.mulVec, Mat3.frobSq, Mat3.traceCube,
+    Mat3.row₁, Mat3.row₂, Mat3.row₃, Mat3.twiceStrain, Vec3.normSq, Vec3.dot,
+    Vec3.cross, Lean.Grind.Semiring.mul_zero, Lean.Grind.Semiring.zero_mul,
+    Lean.Grind.Semiring.add_zero]
+  grind
+
+section CubicAttainment
+open Lean.Grind
+variable {R : Type} [Field R] [LE R] [LT R] [Std.LawfulOrderLT R]
+  [Std.IsLinearOrder R] [OrderedRing R]
+
+private theorem solve_scale {q : R} (hq : 0 < q) (t : R) : ∃ s : R, q * s = t := by
+  refine ⟨q⁻¹ * t, ?_⟩
+  rw [← Semiring.mul_assoc, Field.mul_inv_cancel (by grind : q ≠ 0), Semiring.one_mul]
+
+-- Choose the two transverse entries on their circle, including the case L = 0.
+private theorem transverse_circle (root : ∀ t : R, 0 ≤ t → ∃ r : R, r^2 = t)
+    (W L D M : R) (hw : 0 < W) (hl : 0 ≤ L) (hd : 0 ≤ D)
+    (hm : M^2 ≤ 144 * L^2 * D) :
+    ∃ x y : R, 4 * W^2 * (x^2 + y^2) = D ∧ 24 * L * W * x = M := by
+  have ht : ∃ t : R, 12 * L * t = M ∧ t^2 ≤ D := by
+    rcases PartialOrder.le_iff_lt_or_eq.mp hl with hp | hz
+    · obtain ⟨t, he⟩ := solve_scale (by grind : 0 < 12 * L) M
+      refine ⟨t, he, LinearOrder.le_of_not_lt ?_⟩
+      intro hn
+      have hq := OrderedRing.sq_pos (by grind : 12 * L ≠ 0)
+      have := OrderedRing.mul_neg_of_pos_of_neg hq
+        (show D - t^2 < 0 by grind)
+      rw [← he] at hm
+      grind
+    · have hM : M = 0 := by
+        by_cases e : M = 0
+        · exact e
+        have := OrderedRing.sq_pos e
+        rw [← hz] at hm
+        grind
+      exact ⟨0, by grind, by grind⟩
+  obtain ⟨t, he, ht⟩ := ht
+  obtain ⟨s, hs⟩ := root (D - t^2) (OrderedAdd.sub_nonneg_iff.mpr ht)
+  obtain ⟨x, hx⟩ := solve_scale (by grind : 0 < 2 * W) t
+  obtain ⟨y, hy⟩ := solve_scale (by grind : 0 < 2 * W) s
+  rw [← hy, ← hx] at hs
+  rw [← hx] at he
+  exact ⟨x, y, by grind, by grind⟩
+
+-- The converse requires square roots and division only for constructing A.
+-- For every admissible C the resulting gradient realizes all five data exactly.
+private theorem cubic_strain_attainment (root : ∀ t : R, 0 ≤ t → ∃ r : R, r^2 = t)
+    (G W P L C : R) (hw : 0 < W) (hl : 0 ≤ L) :
+    let c := 2 * G - W
+    let D := c * W^2 - 3 * P^2 - 4 * L
+    let M := C * W^3 + 6 * P * (c * W^2 - 4 * P^2 - 6 * L)
+    0 ≤ D → M^2 ≤ 144 * L^2 * D →
+    ∃ A : Mat3 R, A.trace = 0 ∧ A.frobSq = G ∧ A.curl.normSq = W ∧
+      A.curl.dot (A.mulVec A.curl) = P ∧ (A.curl.cross (A.mulVec A.curl)).normSq = L ∧
+      A.twiceStrain.traceCube = C := by
+  intro c D M hd hm
+  obtain ⟨x, y, hD, hM⟩ := transverse_circle root W L D M hw hl hd hm
+  obtain ⟨u, hu⟩ := root W (Std.le_of_lt hw)
+  obtain ⟨v, hv⟩ := root L hl
+  obtain ⟨z, hz⟩ := solve_scale (by grind : (0 : R) < 2) u
+  obtain ⟨a, ha⟩ := solve_scale (by grind : 0 < 2 * W) P
+  obtain ⟨b, hb⟩ := solve_scale hw v
+  rw [← hz] at hu
+  rw [← hb] at hv
+  have eW : 4 * z^2 = W := by grind
+  have eP : 8 * a * z^2 = P := by
+    rw [← eW] at ha
+    grind
+  have eL : 16 * b^2 * z^4 = L := by
+    rw [← eW] at hv
+    grind
+  have eD : 64 * z^4 * (x^2 + y^2) = D := by
+    rw [← eW] at hD
+    grind
+  have eM : 1536 * b^2 * z^6 * x = M := by
+    rw [← eW, ← eL] at hM
+    grind
+  let A : Mat3 R := ⟨2 * a, b, 0, b, -a + x, y - z, 0, y + z, -a - x⟩
+  obtain ⟨htr, h₁, h₂, h₃, _, h₄, h₅, _⟩ := cubic_strain_family a b z x y
+  have hW : A.curl.normSq = W := h₁.trans eW
+  have hP : A.curl.dot (A.mulVec A.curl) = P := h₂.trans eP
+  have hL : (A.curl.cross (A.mulVec A.curl)).normSq = L := h₃.trans eL
+  rw [hW, hP, hL, eD] at h₄
+  have hG : A.frobSq = G := by
+    unfold D c at h₄
+    have he : W * (W * (A.frobSq - G)) = 0 := by grind
+    have := cancel_pos hw (cancel_pos hw he)
+    grind
+  refine ⟨A, htr, hG, hW, hP, hL, ?_⟩
+  rw [hW, hP, hL, hG, eM] at h₅
+  unfold M c at h₅
+  have he : W * (W * (W * (A.twiceStrain.traceCube - C))) = 0 := by grind
+  have := cancel_pos hw (cancel_pos hw (cancel_pos hw he))
+  grind
+
+end CubicAttainment
+
+-- Two endpoints and the midpoint at identical nonzero stretching and tilting.
+example :
+    let A : Mat3 := ⟨2, 2, 0, 2, -3, -1, 0, 1, 1⟩
+    let B : Mat3 := ⟨2, 2, 0, 2, -1, 1, 0, 3, -1⟩
+    let C : Mat3 := ⟨2, 2, 0, 2, 1, -1, 0, 1, -3⟩
+    let data := fun (U : Mat3) =>
+      let w := U.curl
+      let q := U.mulVec w
+      (U.trace, U.frobSq, w.normSq, w.dot q, (w.cross q).normSq)
+    let cubic := fun (U : Mat3) =>
+      let w := U.curl
+      let S := U.twiceStrain
+      let v := S.mulVec w
+      (S.traceCube, (w.cross v).dot (S.mulVec v))
+    data A = (0, 24, 4, 8, 64) ∧ data B = data A ∧ data C = data A ∧
+    cubic A = (-240, 0) ∧ cubic B = (-48, 512) ∧ cubic C = (144, 0) := by decide
+
+/-! ### Lamb-vector strain and convective acceleration at fixed helicity -/
+
+section LambVector
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+-- Polarized cofactor identity for a trace-free symmetric matrix. Keep x
+-- independent of w until the orthogonality terms have disappeared.
+private theorem strain_plane (a b f g k : R) (w x : Vec3 R) :
+    let B := strainFrame a b f g k
+    let c := halfTraceSq a b f g k
+    let v := B.mulVec w
+    let z := B.mulVec x
+    w.normSq * z.normSq + x.normSq * v.normSq - c * w.normSq * x.normSq +
+      w.dot v * x.dot z - (w.dot z)^2 = w.dot x * (2 * v.dot z - c * w.dot x) := by
+  simp only [strainFrame, halfTraceSq, Mat3.mulVec, Vec3.normSq, Vec3.dot]
+  grind
+
+-- For x perpendicular to the curl, the two transverse strain components
+-- exhaust the V3 defect, even when x or w vanishes.
+private theorem strain_plane_gap (A : Mat3 R) (h : A.trace = 0)
+    (x : Vec3 R) (hx : A.curl.dot x = 0) :
+    let w := A.curl
+    let W := w.normSq
+    let P := w.dot (A.mulVec w)
+    let L := (w.cross (A.mulVec w)).normSq
+    let D := (2 * A.frobSq - W) * W^2 - 3 * P^2 - 4 * L
+    let z := A.twiceStrain.mulVec x
+    (W * x.dot z + P * x.normSq)^2 + W * (-((w.cross x).dot z))^2 = x.normSq^2 * D := by
+  intro w W P L D z
+  let B := A.twiceStrain
+  let v := B.mulVec w
+  let c := 2 * A.frobSq - W
+  have hp : W * z.normSq + x.normSq * v.normSq - c * W * x.normSq +
+      w.dot v * x.dot z - (w.dot z)^2 = 0 := by
+    obtain ⟨a, b, f, g, k, eB, ec⟩ := strain_parameters A h
+    have he := strain_plane a b f g k w x
+    change w.dot x = 0 at hx
+    change c = _ at ec
+    dsimp only at he
+    rw [hx, Semiring.zero_mul, ← eB, ← ec] at he
+    exact he
+  have hm : w.dot v = 2 * P ∧ (w.cross v).normSq = 4 * L := curl_moments A
+  have hv := hm.2
+  rw [lagrange_cross, hm.1] at hv
+  rw [hm.1] at hp
+  have hg := gram_volume w x z
+  change w.dot x = 0 at hx
+  rw [hx] at hg
+  change _ = x.normSq^2 * (c * W^2 - 3 * P^2 - 4 * L)
+  unfold W at *
+  grind
+
+-- Separate the skew part of Au, then remove the axial component of u.
+private theorem lamb_shear (A : Mat3 R) (u : Vec3 R) :
+    let w := A.curl
+    let x := w.cross u
+    let W := w.normSq
+    2 * W * x.dot (A.mulVec u) - W * x.normSq - 2 * w.dot u * x.dot (A.mulVec w) =
+      -((w.cross x).dot (A.twiceStrain.mulVec x)) := by
+  have skew (x : Vec3 R) : 2 * x.dot (A.mulVec u) =
+      x.dot (A.twiceStrain.mulVec u) + x.dot (A.curl.cross u) := by
+    simp only [Mat3.mulVec, Mat3.twiceStrain, Mat3.curl, Vec3.dot, Vec3.cross]
+    grind
+  have axial (x : Vec3 R) : x.dot (A.twiceStrain.mulVec A.curl) =
+      2 * x.dot (A.mulVec A.curl) := by
+    rw [strain_curl]
+    simp only [Vec3.dot]
+    grind
+  have triple (w x : Vec3 R) :
+      (w.cross (w.cross u)).dot (A.twiceStrain.mulVec x) =
+        w.dot u * x.dot (A.twiceStrain.mulVec w) -
+        w.normSq * x.dot (A.twiceStrain.mulVec u) := by
+    simp only [Mat3.mulVec, Mat3.twiceStrain, Vec3.normSq, Vec3.dot, Vec3.cross]
+    grind
+  intro w x W
+  have hs : 2 * x.dot (A.mulVec u) = x.dot (A.twiceStrain.mulVec u) + x.normSq := skew x
+  have ht : (w.cross x).dot (A.twiceStrain.mulVec x) =
+      w.dot u * x.dot (A.twiceStrain.mulVec A.curl) - W * x.dot (A.twiceStrain.mulVec u) :=
+    triple w x
+  rw [axial] at ht
+  change (w.cross x).dot _ = w.dot u * (2 * x.dot (A.mulVec w)) - W * _ at ht
+  grind
+
+variable [LE R] [LT R] [Std.LawfulOrderLT R] [Std.IsLinearOrder R] [OrderedRing R]
+
+private theorem lamb_projection (W X D J F a b : R) (hw : 0 ≤ W)
+    (hz : W = 0 → J = 0 ∧ F = 0) (he : J^2 + W * F^2 = X^2 * D) :
+    let T := (a * J + b * W * F)^2
+    let U := (a^2 + W * b^2) * X^2 * D
+    T ≤ U ∧ (T = U ↔ a * F = b * J) ∧ T + W * (a * F - b * J)^2 = U := by
+  intro T U
+  have gap : T + W * (a * F - b * J)^2 = U := by
+    unfold T U
+    rw [Semiring.mul_assoc _ (X^2), ← he]
+    grind
+  have hn : 0 ≤ W * (a * F - b * J)^2 := OrderedRing.mul_nonneg hw OrderedRing.sq_nonneg
+  refine ⟨by grind, ⟨?_, ?_⟩, gap⟩
+  · intro e
+    rcases PartialOrder.le_iff_lt_or_eq.mp hw with hp | h0
+    · by_cases hf : a * F - b * J = 0
+      · grind
+      have := OrderedRing.mul_pos hp (OrderedRing.sq_pos hf)
+      grind
+    · obtain ⟨hj, hf⟩ := hz h0.symm
+      rw [hj, hf, Semiring.mul_zero, Semiring.mul_zero]
+  · intro e
+    rw [e] at gap
+    grind
+
+/-- Sharp support bound for the Lamb vector x = curl A × u at fixed speed
+    and helicity H. J is its centered strain and F measures the component
+    of convective acceleration along x after skew and axial corrections.
+    The pair lies on an exact ellipse. Every linear projection has a square
+    remainder, with an equality criterion valid also for vanishing curl. -/
+theorem ns3d_lamb_helicity_sharp (A : Mat3 R) (h : A.trace = 0) (u : Vec3 R) (a b : R) :
+    let w := A.curl
+    let W := w.normSq
+    let H := w.dot u
+    let x := w.cross u
+    let X := x.normSq
+    let P := w.dot (A.mulVec w)
+    let L := (w.cross (A.mulVec w)).normSq
+    let D := (2 * A.frobSq - W) * W^2 - 3 * P^2 - 4 * L
+    let J := W * x.dot (A.twiceStrain.mulVec x) + P * X
+    let F := 2 * W * x.dot (A.mulVec u) - W * X - 2 * H * x.dot (A.mulVec w)
+    let T := (a * J + b * W * F)^2
+    let U := (a^2 + W * b^2) * X^2 * D
+    0 ≤ D ∧ X = W * u.normSq - H^2 ∧
+    F = -((w.cross x).dot (A.twiceStrain.mulVec x)) ∧
+    J^2 + W * F^2 = X^2 * D ∧
+    T ≤ U ∧ (T = U ↔ a * F = b * J) ∧ T + W * (a * F - b * J)^2 = U := by
+  intro w W H x X P L D J F T U
+  have hf : F = -((w.cross x).dot (A.twiceStrain.mulVec x)) := lamb_shear A u
+  have hx : w.dot x = 0 := by
+    simp only [x, Vec3.dot, Vec3.cross]
+    grind
+  have he : J^2 + W * F^2 = X^2 * D := by
+    rw [hf]
+    exact strain_plane_gap A h x hx
+  have hd : 0 ≤ D := (ns3d_cubic_strain_stretching_sharp A h).1
+  refine ⟨hd, lagrange_cross w u, hf, he, lamb_projection W X D J F a b (normSq_nonneg w) ?_ he⟩
+  intro hw
+  have h0 : w = ⟨0, 0, 0⟩ := normSq_zero hw
+  rw [hf]
+  unfold J P
+  rw [hw, h0]
+  simp only [Vec3.cross, Vec3.dot, Semiring.zero_mul, Semiring.add_zero]
+  grind
+
+end LambVector
+
+-- A transverse basis e, w × e need not be normalized in both directions.
+-- Its squared lengths 1 and W keep the change of coordinates polynomial.
+section LambFrame
+open Lean.Grind
+variable {R : Type} [CommRing R]
+
+private def planeVec (a b : R) (e y : Vec3 R) : Vec3 R :=
+  ⟨a * e.x + b * y.x, a * e.y + b * y.y, a * e.z + b * y.z⟩
+
+private theorem lamb_rotation (A : Mat3 R) (h : A.trace = 0)
+    (e : Vec3 R) (ho : A.curl.dot e = 0) (he : e.normSq = 1) (a b : R) :
+    let w := A.curl
+    let W := w.normSq
+    let P := w.dot (A.mulVec w)
+    let B := A.twiceStrain
+    let y := w.cross e
+    let x := planeVec a b e y
+    let j := W * e.dot (B.mulVec e) + P
+    let f := -(y.dot (B.mulVec e))
+    w.dot x = 0 ∧ x.normSq = a^2 + W * b^2 ∧
+    W * x.dot (B.mulVec x) + P * x.normSq = (a^2 - W * b^2) * j - 2 * W * a * b * f ∧
+    -((w.cross x).dot (B.mulVec x)) = (a^2 - W * b^2) * f + 2 * a * b * j := by
+  intro w W P B y x j f
+  change w.dot e = 0 at ho
+  have hn : x.normSq = a^2 + W * b^2 := by
+    have eq (v : Vec3 R) : (planeVec a b e (v.cross e)).normSq =
+        a^2 * e.normSq + b^2 * (v.cross e).normSq := by
+      simp only [planeVec, Vec3.cross, Vec3.normSq, Vec3.dot]
+      grind
+    unfold x y
+    rw [eq, lagrange_cross, ho, he]
+    unfold W
+    grind
+  have hy : y.dot (B.mulVec y) = -(W * e.dot (B.mulVec e)) - 2 * P := by
+    have eq (v : Vec3 R) : (v.cross e).dot (B.mulVec (v.cross e)) =
+        2 * A.trace * (v.cross e).normSq - v.normSq * e.dot (B.mulVec e) -
+        e.normSq * v.dot (B.mulVec v) + 2 * v.dot e * v.dot (B.mulVec e) := by
+      simp only [B, Mat3.trace, Mat3.twiceStrain, Mat3.mulVec, Vec3.dot, Vec3.normSq, Vec3.cross]
+      grind
+    have hp : w.dot (B.mulVec w) = 2 * P := (curl_moments A).1
+    unfold y W
+    rw [eq, ho, he, hp, h]
+    grind
+  have hc : w.cross x = planeVec (-(W * b)) a e y := by
+    simp only [x, y, planeVec, W, Vec3.cross, Vec3.dot, Vec3.normSq, Vec3.mk.injEq] at ho ⊢
+    grind
+  have form (s t : R) :
+      (planeVec s t e y).dot (B.mulVec x) = s * a * e.dot (B.mulVec e) +
+      (s * b + t * a) * y.dot (B.mulVec e) + t * b * y.dot (B.mulVec y) := by
+    simp only [x, B, Mat3.mulVec, Mat3.twiceStrain, Vec3.dot, planeVec]
+    grind
+  refine ⟨?_, hn, ?_, ?_⟩
+  · simp only [x, y, planeVec, Vec3.cross, Vec3.dot] at ho ⊢
+    grind
+  · have eq := form a b
+    rw [hy] at eq
+    change x.dot (B.mulVec x) = _ at eq
+    rw [eq, hn]
+    unfold j f
+    grind
+  · rw [hc, form, hy]
+    unfold j f
+    grind
+
+end LambFrame
+
+section LambAttainment
+open Lean.Grind
+variable {R : Type} [Field R] [LE R] [LT R] [Std.LawfulOrderLT R]
+  [Std.IsLinearOrder R] [OrderedRing R]
+
+-- Every point of the weighted circle has a half-angle. The sign choice
+-- handles either vanishing coordinate without dividing by it.
+private theorem lamb_half_angle (root : ∀ t : R, 0 ≤ t → ∃ r : R, r^2 = t)
+    (W X m n : R) (hw : 0 < W) (hx : 0 ≤ X) (he : m^2 + W * n^2 = X^2) :
+    ∃ a b : R, a^2 + W * b^2 = X ∧ a^2 - W * b^2 = m ∧ 2 * a * b = n := by
+  have scaled (k t : R) (hk : 0 < k) (ht : 0 ≤ t) : ∃ z : R, k * z^2 = t := by
+    obtain ⟨s, hs⟩ := solve_scale hk t
+    have h : 0 ≤ s := by
+      apply LinearOrder.le_of_not_lt
+      intro hn
+      have := OrderedRing.mul_neg_of_pos_of_neg hk hn
+      grind
+    obtain ⟨z, hz⟩ := root s h
+    exact ⟨z, by rw [hz, hs]⟩
+  have hn : 0 ≤ W * n^2 := OrderedRing.mul_nonneg (Std.le_of_lt hw) OrderedRing.sq_nonneg
+  have hp : 0 ≤ X + m := by
+    apply LinearOrder.le_of_not_lt
+    intro h
+    have := OrderedRing.mul_neg_of_pos_of_neg (show 0 < X - m by grind) h
+    grind
+  have hm : 0 ≤ X - m := by
+    apply LinearOrder.le_of_not_lt
+    intro h
+    have := OrderedRing.mul_neg_of_pos_of_neg (show 0 < X + m by grind) h
+    grind
+  obtain ⟨a, ha⟩ := scaled 2 _ (by grind) hp
+  obtain ⟨b, hb⟩ := scaled (2 * W) _ (by grind) hm
+  have e : (2 * a * b - n) * (2 * a * b + n) = 0 := by
+    apply cancel_pos hw
+    rw [show W * ((2 * a * b - n) * (2 * a * b + n)) =
+        2 * a^2 * (2 * W * b^2) - W * n^2 by grind, ha, hb]
+    grind
+  by_cases h : 2 * a * b - n = 0
+  · exact ⟨a, b, by grind, by grind, by grind⟩
+  have := cancel_ne h e
+  exact ⟨a, -b, by grind, by grind, by grind⟩
+
+-- Invert the map (m,n) ↦ (m j − W n f, m f + n j). Its squared
+-- length in the weighted metric is multiplied by j² + W f².
+private theorem lamb_coordinates (W q j f J F : R) (hp : 0 < j^2 + W * f^2)
+    (he : J^2 + W * F^2 = q * (j^2 + W * f^2)) :
+    ∃ m n : R, m^2 + W * n^2 = q ∧ m * j - W * n * f = J ∧ m * f + n * j = F := by
+  let D := j^2 + W * f^2
+  change 0 < D at hp
+  obtain ⟨m, hm⟩ := solve_scale hp (J * j + W * F * f)
+  obtain ⟨n, hn⟩ := solve_scale hp (F * j - J * f)
+  have ej : m * j - W * n * f = J := by
+    have e : D * (m * j - W * n * f - J) = 0 := by
+      rw [show D * (m * j - W * n * f - J) = D * m * j - W * (D * n) * f - D * J by grind,
+          hm, hn]
+      unfold D
+      grind
+    have := cancel_pos hp e
+    grind
+  have ef : m * f + n * j = F := by
+    have e : D * (m * f + n * j - F) = 0 := by
+      rw [show D * (m * f + n * j - F) = D * m * f + D * n * j - D * F by grind, hm, hn]
+      unfold D
+      grind
+    have := cancel_pos hp e
+    grind
+  refine ⟨m, n, ?_, ej, ef⟩
+  rw [← ej, ← ef] at he
+  have e : D * (m^2 + W * n^2 - q) = 0 := by
+    unfold D
+    grind
+  have := cancel_pos hp e
+  grind
+
+-- Rotate (j,f) to (J,F) by squaring (a,b) in the transverse plane.
+private theorem lamb_phase (root : ∀ t : R, 0 ≤ t → ∃ r : R, r^2 = t)
+    (W X j f J F : R) (hw : 0 < W) (hx : 0 ≤ X)
+    (he : J^2 + W * F^2 = X^2 * (j^2 + W * f^2)) :
+    ∃ a b : R, a^2 + W * b^2 = X ∧
+      (a^2 - W * b^2) * j - 2 * W * a * b * f = J ∧
+      (a^2 - W * b^2) * f + 2 * a * b * j = F := by
+  let D := j^2 + W * f^2
+  have hz (s t : R) (h : s^2 + W * t^2 = 0) : s = 0 ∧ t = 0 := by
+    have h₁ : 0 ≤ s^2 := OrderedRing.sq_nonneg
+    have h₂ : 0 ≤ W * t^2 := OrderedRing.mul_nonneg (Std.le_of_lt hw) OrderedRing.sq_nonneg
+    by_cases hs : s = 0
+    · by_cases ht : t = 0
+      · exact ⟨hs, ht⟩
+      have := OrderedRing.mul_pos hw (OrderedRing.sq_pos ht)
+      grind
+    have := OrderedRing.sq_pos hs
+    grind
+  by_cases hd : D = 0
+  · obtain ⟨hj, hf⟩ := hz j f hd
+    obtain ⟨hJ, hF⟩ := hz J F (by rw [he, hj, hf]; grind)
+    obtain ⟨a, ha⟩ := root X hx
+    exact ⟨a, 0, by grind, by grind, by grind⟩
+  have hp : 0 < D := by
+    have h₁ : 0 ≤ j^2 := OrderedRing.sq_nonneg
+    have h₂ : 0 ≤ W * f^2 := OrderedRing.mul_nonneg (Std.le_of_lt hw) OrderedRing.sq_nonneg
+    unfold D at hd ⊢
+    grind
+  obtain ⟨m, n, h, ej, ef⟩ := lamb_coordinates W (X^2) j f J F hp he
+  obtain ⟨a, b, ha, hb, hc⟩ := lamb_half_angle root W X m n hw hx h
+  rw [← hb, ← hc] at ej ef
+  exact ⟨a, b, ha, by grind, by grind⟩
+
+private theorem transverse_unit (root : ∀ t : R, 0 ≤ t → ∃ r : R, r^2 = t)
+    (w : Vec3 R) : ∃ e : Vec3 R, w.dot e = 0 ∧ e.normSq = 1 := by
+  let v : Vec3 R := ⟨-w.y, w.x, 0⟩
+  rcases PartialOrder.le_iff_lt_or_eq.mp (normSq_nonneg v) with hp | hz
+  · obtain ⟨r, hr⟩ := root v.normSq (Std.le_of_lt hp)
+    have hn : r ≠ 0 := by
+      intro he
+      rw [he] at hr
+      grind
+    have hs : (r⁻¹)^2 * v.normSq = 1 := by
+      rw [← hr, show (r⁻¹)^2 * r^2 = (r * r⁻¹)^2 by grind, Field.mul_inv_cancel hn]
+      grind
+    refine ⟨⟨r⁻¹ * v.x, r⁻¹ * v.y, 0⟩, ?_, ?_⟩
+    · simp only [v, Vec3.dot]
+      grind
+    · simp only [v, Vec3.normSq, Vec3.dot] at hs ⊢
+      grind
+  · have he := normSq_zero hz.symm
+    refine ⟨⟨1, 0, 0⟩, ?_, ?_⟩
+    · simp only [v, Vec3.mk.injEq, Vec3.dot] at he ⊢
+      grind
+    · simp only [Vec3.normSq, Vec3.dot]
+      grind
+
+-- Invert u ↦ (w · u, w × u). Lagrange's identity then fixes the speed.
+private theorem velocity_of_lamb (w x : Vec3 R) (U H : R) (hw : 0 < w.normSq)
+    (ho : w.dot x = 0) (hx : x.normSq = w.normSq * U - H^2) :
+    ∃ u : Vec3 R, u.normSq = U ∧ w.dot u = H ∧ w.cross u = x := by
+  obtain ⟨s, hs⟩ := solve_scale hw 1
+  let u := planeVec (s * H) (-s) w (w.cross x)
+  have hh : w.dot u = H := by
+    simp only [u, planeVec, Vec3.cross, Vec3.normSq, Vec3.dot] at hs ⊢
+    grind
+  have hc : w.cross u = x := by
+    have e : w.cross u = planeVec (w.normSq * s) (-(w.dot x * s)) x w := by
+      simp only [u, planeVec, Vec3.cross, Vec3.normSq, Vec3.dot, Vec3.mk.injEq]
+      grind
+    rw [e, hs, ho]
+    rw [show x = ⟨x.x, x.y, x.z⟩ from rfl]
+    simp only [planeVec, Vec3.mk.injEq]
+    grind
+  refine ⟨u, ?_, hh, hc⟩
+  have h := lagrange_cross w u
+  rw [hc, hh, hx] at h
+  have := cancel_pos hw (show w.normSq * (u.normSq - U) = 0 by grind)
+  grind
+
+-- Converse with the entire gradient held fixed. No eigendirections or
+-- trigonometric functions are needed, even to reach both signs of F.
+private theorem lamb_helicity_attainment (root : ∀ t : R, 0 ≤ t → ∃ r : R, r^2 = t)
+    (A : Mat3 R) (h : A.trace = 0) (U H J F : R) :
+    let w := A.curl
+    let W := w.normSq
+    let X := W * U - H^2
+    let P := w.dot (A.mulVec w)
+    let L := (w.cross (A.mulVec w)).normSq
+    let D := (2 * A.frobSq - W) * W^2 - 3 * P^2 - 4 * L
+    0 < W → 0 ≤ X → J^2 + W * F^2 = X^2 * D →
+    ∃ u : Vec3 R, u.normSq = U ∧ w.dot u = H ∧
+      let x := w.cross u
+      x.normSq = X ∧ W * x.dot (A.twiceStrain.mulVec x) + P * x.normSq = J ∧
+      2 * W * x.dot (A.mulVec u) - W * x.normSq - 2 * w.dot u * x.dot (A.mulVec w) = F := by
+  intro w W X P L D hw hx htarget
+  obtain ⟨e, ho, he⟩ := transverse_unit root w
+  let B := A.twiceStrain
+  let j := W * e.dot (B.mulVec e) + P
+  let f := -((w.cross e).dot (B.mulVec e))
+  have hD : j^2 + W * f^2 = D := by
+    have hg : (W * e.dot (B.mulVec e) + P * e.normSq)^2 + W * f^2 = e.normSq^2 * D :=
+      strain_plane_gap A h e ho
+    rw [he] at hg
+    unfold j
+    grind
+  rw [← hD] at htarget
+  obtain ⟨a, b, hn, hj, hf⟩ := lamb_phase root W X j f J F hw hx htarget
+  let x := planeVec a b e (w.cross e)
+  obtain ⟨hperp, hnorm, hJ, hF⟩ := lamb_rotation A h e ho he a b
+  have hX : x.normSq = X := hnorm.trans hn
+  obtain ⟨u, hu, hh, hc⟩ := velocity_of_lamb w x U H hw hperp hX
+  refine ⟨u, hu, hh, ?_⟩
+  have shear : 2 * W * (w.cross u).dot (A.mulVec u) - W * (w.cross u).normSq -
+      2 * w.dot u * (w.cross u).dot (A.mulVec w) =
+      -((w.cross (w.cross u)).dot (B.mulVec (w.cross u))) := lamb_shear A u
+  dsimp only
+  rw [hc] at shear ⊢
+  exact ⟨hX, hJ.trans hj, shear.trans (hF.trans hf)⟩
+
+-- Every scalar inside the bound is attained, including both endpoints.
+private theorem lamb_projection_attainment (root : ∀ t : R, 0 ≤ t → ∃ r : R, r^2 = t)
+    (A : Mat3 R) (h : A.trace = 0) (U H a b t : R) :
+    let w := A.curl
+    let W := w.normSq
+    let X := W * U - H^2
+    let P := w.dot (A.mulVec w)
+    let L := (w.cross (A.mulVec w)).normSq
+    let D := (2 * A.frobSq - W) * W^2 - 3 * P^2 - 4 * L
+    0 < W → 0 ≤ X → 0 < a^2 + W * b^2 → t^2 ≤ (a^2 + W * b^2) * X^2 * D →
+    ∃ u : Vec3 R, u.normSq = U ∧ w.dot u = H ∧
+      let x := w.cross u
+      let J := W * x.dot (A.twiceStrain.mulVec x) + P * x.normSq
+      let F := 2 * W * x.dot (A.mulVec u) - W * x.normSq - 2 * w.dot u * x.dot (A.mulVec w)
+      a * J + b * W * F = t := by
+  intro w W X P L D hw hx hp ht
+  obtain ⟨s, hs⟩ := solve_scale hw ((a^2 + W * b^2) * X^2 * D - t^2)
+  have hn : 0 ≤ s := by
+    apply LinearOrder.le_of_not_lt
+    intro hneg
+    have := OrderedRing.mul_neg_of_pos_of_neg hw hneg
+    grind
+  obtain ⟨g, hg⟩ := root s hn
+  have he : t^2 + W * g^2 = X^2 * D * (a^2 + W * (-b)^2) := by
+    rw [hg, hs]
+    grind
+  obtain ⟨J, F, hJF, et, _⟩ := lamb_coordinates W (X^2 * D) a (-b) t g (by grind) he
+  obtain ⟨u, hu, hh, _, hj, hf⟩ := lamb_helicity_attainment root A h U H J F hw hx hJF
+  refine ⟨u, hu, hh, ?_⟩
+  dsimp only
+  rw [hj, hf]
+  grind
+
+end LambAttainment
+
+-- Fix the strict V3 midpoint matrix, speed and helicity. The first pair
+-- reaches both extremes of J. The second pair reaches both extremes of
+-- -7 J + 12 W F with neither strain component zero.
+example :
+    let A : Mat3 := ⟨2, 2, 0, 2, -1, 1, 0, 3, -1⟩
+    let w := A.curl
+    let W := w.normSq
+    let P := w.dot (A.mulVec w)
+    let L := (w.cross (A.mulVec w)).normSq
+    let D := (2 * A.frobSq - W) * W^2 - 3 * P^2 - 4 * L
+    let data := fun (u : Vec3) =>
+      let x := w.cross u
+      let X := x.normSq
+      let J := W * x.dot (A.twiceStrain.mulVec x) + P * X
+      let F := 2 * W * x.dot (A.mulVec u) - W * X - 2 * w.dot u * x.dot (A.mulVec w)
+      (u.normSq, w.dot u, X, J, F, -7 * J + 12 * W * F)
+    (A.trace, W, P, L, D) = (0, 4, 8, 64, 256) ∧
+    data ⟨1, 5, 5⟩ = (51, 2, 200, -3200, 0, 22400) ∧
+    data ⟨1, 5, -5⟩ = (51, 2, 200, 3200, 0, -22400) ∧
+    data ⟨1, 7, 1⟩ = (51, 2, 200, -896, 1536, 80000) ∧
+    data ⟨1, -1, 7⟩ = (51, 2, 200, 896, -1536, -80000) := by decide
 
 /-! ## Section 3: Exact polynomial Young's inequality (3/4, 1/4) -/
 
